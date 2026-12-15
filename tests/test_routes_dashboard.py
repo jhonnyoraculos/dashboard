@@ -338,6 +338,28 @@ class RoutesDashboardTests(unittest.TestCase):
         self.assertEqual(result["rows"][3]["Inicio"], date(2026, 8, 17))
         self.assertEqual(result["rows"][3]["Fim"], date(2026, 8, 28))
 
+    def test_diarias_monthly_total_record_covers_the_full_month(self):
+        imported_at = datetime(2026, 2, 28, 12, 0, tzinfo=timezone.utc)
+        record = dashboard._diarias_monthly_total_record(
+            2024,
+            2,
+            4321.5,
+            imported_at=imported_at,
+        )
+
+        self.assertEqual(record["Inicio"], date(2024, 2, 1))
+        self.assertEqual(record["Fim"], date(2024, 2, 29))
+        self.assertEqual(record["Mes"], "2024-02")
+        self.assertEqual(record["Colaborador"], "TOTAL MENSAL")
+        self.assertEqual(record["Funcao"], "Total mensal")
+        self.assertEqual(record["Valor"], 4321.5)
+        self.assertEqual(record["Importado Em"], imported_at)
+        self.assertTrue(record["Hash Documento"])
+        with self.assertRaises(ValueError):
+            dashboard._diarias_monthly_total_record(2026, 13, 100)
+        with self.assertRaises(ValueError):
+            dashboard._diarias_monthly_total_record(2026, 1, -1)
+
     def test_replace_diarias_spreadsheet_replaces_only_imported_periods_in_one_transaction(self):
         executed = []
         progress_updates = []

@@ -11698,6 +11698,99 @@ def _diarias_name_key(value: object) -> str:
     return re.sub(r"[^A-Z0-9]+", " ", normalized).strip()
 
 
+def _diarias_monthly_total_record(
+    year: int,
+    month: int,
+    value: float,
+    *,
+    imported_at: datetime | None = None,
+) -> dict[str, object]:
+    """Cria um lançamento único que representa todo o custo de diárias do mês."""
+    year = int(year)
+    month = int(month)
+    amount = float(value)
+    if not 1 <= month <= 12:
+        raise ValueError("Mês inválido para o total mensal de diárias.")
+    if amount < 0:
+        raise ValueError("O valor total mensal não pode ser negativo.")
+    start = date(year, month, 1)
+    end = date(year, month, calendar.monthrange(year, month)[1])
+    month_key = f"{year}-{month:02d}"
+    identity = f"diarias-total-mensal-v1|{month_key}"
+    return {
+        "Inicio": start,
+        "Fim": end,
+        "Mes": month_key,
+        "Colaborador": "TOTAL MENSAL",
+        "Funcao": "Total mensal",
+        "Valor": amount,
+        "Arquivo": "Lançamento manual mensal",
+        "Hash Documento": hashlib.sha256(identity.encode("utf-8")).hexdigest(),
+        "Importado Em": imported_at or datetime.now(timezone.utc),
+    }
+
+
+def _render_diarias_monthly_total() -> None:
+    st.markdown("#### Adicionar valor total mensal")
+    st.caption(
+        "Use esta opção quando quiser informar somente o total de diárias do mês, sem importar "
+        "as planilhas quinzenais. O valor salvo entra automaticamente nos dashboards."
+    )
+    default_year, default_month = last_closed_month()
+    with st.form("cad_diarias_monthly_total_form", clear_on_submit=False):
+        columns = st.columns([0.8, 1.15, 1.4])
+        with columns[0]:
+            selected_year = int(st.number_input(
+                "Ano",
+                min_value=2020,
+                max_value=CURRENT_YEAR + 1,
+                value=int(default_year),
+                step=1,
+                key="cad_diarias_monthly_year",
+            ))
+        with columns[1]:
+            selected_month = int(st.selectbox(
+                "Mês",
+                list(range(1, 13)),
+                index=max(min(int(default_month), 12), 1) - 1,
+                format_func=lambda month: MONTH_NAMES[int(month) - 1],
+                key="cad_diarias_monthly_month",
+            ))
+        with columns[2]:
+            monthly_value = float(st.number_input(
+                "Valor total mensal",
+                min_value=0.0,
+                value=0.0,
+                step=100.0,
+                format="%.2f",
+                key="cad_diarias_monthly_value",
+            ))
+        st.warning(
+            "Ao salvar, os lançamentos quinzenais que coincidirem com o mês selecionado serão "
+            "substituídos para evitar valor duplicado."
+        )
+        submitted = st.form_submit_button(
+            "Salvar valor total mensal",
+            type="primary",
+            width="stretch",
+            disabled=monthly_value <= 0,
+        )
+    if not submitted:
+        return
+    record = _diarias_monthly_total_record(selected_year, selected_month, monthly_value)
+    try:
+        backend.replace_diarias_equipe_periods([record])
+    except Exception as exc:
+        st.error("Não foi possível salvar o valor total mensal no Neon.")
+        st.exception(exc)
+        return
+    clear_cached_reads()
+    st.success(
+        f"Total de {fmt_brl(monthly_value)} salvo para "
+        f"{MONTH_NAMES[selected_month - 1]}/{selected_year}."
+    )
+
+
 @st.cache_data(show_spinner=False, max_entries=16)
 def _read_diarias_spreadsheet(
     file_bytes: bytes,
@@ -11785,6 +11878,8 @@ def _read_diarias_spreadsheet(
 
 
 def _render_diarias_spreadsheet_import() -> None:
+    _render_diarias_monthly_total()
+    st.divider()
     st.markdown("#### Importar diárias por planilha quinzenal")
     st.caption(
         "Envie a planilha XLSX com um ou vários blocos de quinzena. Cada bloco deve conter o período, "
