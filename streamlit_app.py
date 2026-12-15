@@ -11773,9 +11773,11 @@ def _render_diarias_monthly_total() -> None:
             "Salvar valor total mensal",
             type="primary",
             width="stretch",
-            disabled=monthly_value <= 0,
         )
     if not submitted:
+        return
+    if monthly_value <= 0:
+        st.warning("Informe um valor total mensal maior que zero.")
         return
     record = _diarias_monthly_total_record(selected_year, selected_month, monthly_value)
     try:
