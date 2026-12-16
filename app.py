@@ -9435,6 +9435,26 @@ def _overview_km_totals(*, ano: int | None = None, mes: int | None = None, meses
     }
 
 
+def _overview_vex_total(*, ano: int | None = None, mes: int | None = None, meses: list[int] | None = None) -> float:
+    """Calcula o total Vex com a mesma regra usada no dashboard Vex."""
+    source_loaders = (
+        lambda: _only_registered_category(load_combustivel(), "Vex"),
+        lambda: _only_registered_category(load_manutencao(), "Vex"),
+        lambda: _only_registered_category(load_pedagio(), "Vex"),
+        lambda: _expand_aluguel_periods(load_aluguel_veiculos()),
+    )
+    total = 0.0
+    for load_source in source_loaders:
+        try:
+            frame = load_source()
+        except Exception:
+            continue
+        frame = _filter_by_period(frame, ano=ano, mes=mes, meses=meses or [])
+        if "Custo" in frame.columns:
+            total += float(pd.to_numeric(frame["Custo"], errors="coerce").sum())
+    return total
+
+
 def _overview_transport_labor_totals(
     *,
     ano: int | None = None,
@@ -9680,7 +9700,11 @@ def compute_overview_totals(*, ano: int | None = None, mes: int | None = None, m
     )
     total_transporte = float(ranking_totals.get("total") or 0.0)
     ganho_entregas = float(ranking_totals.get("ganho_entregas") or 0.0)
-    total_vex = float(segmentos_dict.get("Vex", 0.0))
+    # O detalhamento de categorias do aluguel era calculado sobre as linhas
+    # brutas, enquanto o dashboard Vex expande cada locação para todos os
+    # meses do período. Use a mesma regra do dashboard para os dois totais.
+    total_vex = _overview_vex_total(ano=ano, mes=mes, meses=meses_lista)
+    segmentos_dict["Vex"] = total_vex
     total_geral = total_transporte + total_vex
     detalhes["total_transporte"] = total_transporte
     detalhes["total_vex"] = total_vex

@@ -210,6 +210,30 @@ class RoutesDashboardTests(unittest.TestCase):
         self.assertEqual(totals["total"], 250.0)
         self.assertEqual(totals["ganho_entregas"], 1000.0)
 
+    def test_overview_vex_total_expands_vehicle_rental_by_month(self):
+        empty = pd.DataFrame(columns=["Mes", "Custo"])
+        rental = pd.DataFrame(
+            [
+                {
+                    "Mes": "2026-01",
+                    "Data": date(2026, 1, 1),
+                    "Inicio": date(2026, 1, 1),
+                    "Fim": date(2026, 2, 28),
+                    "Custo": 1000.0,
+                }
+            ]
+        )
+        with (
+            patch.object(backend, "load_combustivel", return_value=empty),
+            patch.object(backend, "load_manutencao", return_value=empty),
+            patch.object(backend, "load_pedagio", return_value=empty),
+            patch.object(backend, "load_aluguel_veiculos", return_value=rental),
+            patch.object(backend, "_only_registered_category", side_effect=lambda frame, _: frame),
+        ):
+            total = backend._overview_vex_total(ano=2026, meses=[1, 2])
+
+        self.assertEqual(total, 2000.0)
+
     def test_database_read_skips_schema_ddl_when_table_is_available(self):
         frame = pd.DataFrame([{"PLACA": "AAA1A11", "Categoria": "Transporte", "Diaria": 0.0}])
         with (
