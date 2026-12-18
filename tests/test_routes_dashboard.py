@@ -2308,6 +2308,31 @@ class RoutesDashboardTests(unittest.TestCase):
         self.assertTrue(zipfile.is_zipfile(BytesIO(workbook)))
         self.assertTrue(report.startswith(b"%PDF-"))
 
+    def test_backup_export_is_a_valid_zip(self):
+        def load_sample():
+            return pd.DataFrame(
+                {
+                    "ID": [1],
+                    "DATA": [date(2026, 12, 18)],
+                    "Atualizado Em": [datetime(2026, 12, 18, 10, tzinfo=timezone.utc)],
+                }
+            )
+
+        with patch.object(
+            dashboard,
+            "BACKUP_TABLES",
+            [("amostra", "Amostra", "amostra", load_sample)],
+        ):
+            dashboard._backup_zip_bytes.clear()
+            archive = dashboard._backup_zip_bytes((("amostra", "1"),))
+
+        self.assertTrue(zipfile.is_zipfile(BytesIO(archive)))
+        with zipfile.ZipFile(BytesIO(archive)) as backup_zip:
+            self.assertEqual(
+                set(backup_zip.namelist()),
+                {"resumo_backup.xlsx", "amostra.xlsx"},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

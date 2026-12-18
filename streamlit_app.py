@@ -10441,6 +10441,29 @@ def _sheet_xlsx_bytes(df: pd.DataFrame, sheet_name: str) -> bytes:
     from openpyxl.styles import Alignment, Font, PatternFill
 
     export_df = df.copy()
+
+    def _strip_timezone(value: object) -> object:
+        try:
+            if pd.isna(value):
+                return None
+        except (TypeError, ValueError):
+            return value
+        if isinstance(value, pd.Timestamp) and value.tzinfo is not None:
+            return value.tz_convert(BR_TZ).tz_localize(None).to_pydatetime()
+        if isinstance(value, datetime) and value.tzinfo is not None:
+            return value.astimezone(BR_TZ).replace(tzinfo=None)
+        return value
+
+    # O openpyxl rejeita datetimes com timezone. Isso aparece principalmente
+    # nos campos de auditoria vindos como TIMESTAMPTZ do PostgreSQL.
+    for column in export_df.columns:
+        values = export_df[column].dropna()
+        if any(
+            isinstance(value, (datetime, pd.Timestamp)) and value.tzinfo is not None
+            for value in values
+        ):
+            export_df[column] = export_df[column].map(_strip_timezone)
+
     for column in export_df.columns:
         normalized_column = _normalize_sheet_header(column)
         if normalized_column == "DATA":
@@ -10598,6 +10621,7 @@ def _backup_zip_bytes(version_token: tuple[tuple[str, str], ...]) -> bytes:
     summary_rows = []
     files: list[tuple[str, bytes]] = []
     for dataset, label, file_prefix, loader in BACKUP_TABLES:
+        df = pd.DataFrame()
         try:
             df = loader()
             if df is None:
@@ -10606,9 +10630,14 @@ def _backup_zip_bytes(version_token: tuple[tuple[str, str], ...]) -> bytes:
             status = "OK"
             error = ""
         except Exception as exc:
-            df = pd.DataFrame()
             status = "Erro"
             error = clean_text(exc)
+        if status == "OK":
+            try:
+                file_data = _sheet_xlsx_bytes(df, label)
+            except Exception as exc:
+                status = "Erro"
+                error = clean_text(exc)
         summary_rows.append(
             {
                 "Tabela": label,
@@ -10619,7 +10648,7 @@ def _backup_zip_bytes(version_token: tuple[tuple[str, str], ...]) -> bytes:
             }
         )
         if status == "OK":
-            files.append((f"{file_prefix}.xlsx", _sheet_xlsx_bytes(df, label)))
+            files.append((f"{file_prefix}.xlsx", file_data))
 
     summary = pd.DataFrame(summary_rows)
     manifest = pd.DataFrame(
@@ -10686,15 +10715,23 @@ def _render_backup_panel() -> None:
         backup_version = backend.dashboard_data_version(
             [dataset for dataset, _label, _file_prefix, _loader in BACKUP_TABLES]
         )
-        st.download_button(
-            "Baixar backup completo (.zip)",
-            data=lambda version=backup_version: _backup_zip_bytes(version),
-            file_name=f"backup_jr_dashboard_{file_date}.zip",
-            mime="application/zip",
-            key="cadastro_backup_download",
-            on_click=_backup_downloaded_callback,
-            width="stretch",
-        )
+        try:
+            # Entregue os bytes prontos ao widget. A geração envolve várias
+            # consultas ao banco e planilhas do openpyxl; fazê-la no worker
+            # de download pode falhar de forma genérica no Streamlit Cloud.
+            backup_data = _backup_zip_bytes(backup_version)
+        except Exception as exc:
+            st.error(f"Não foi possível gerar o backup: {clean_text(exc)}")
+        else:
+            st.download_button(
+                "Baixar backup completo (.zip)",
+                data=backup_data,
+                file_name=f"backup_jr_dashboard_{file_date}.zip",
+                mime="application/zip",
+                key="cadastro_backup_download",
+                on_click=_backup_downloaded_callback,
+                width="stretch",
+            )
 
         mark_error = st.session_state.pop("backup_mark_error", "")
         if mark_error:
