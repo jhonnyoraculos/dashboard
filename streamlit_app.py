@@ -4560,6 +4560,20 @@ def fmt_num(value: object, decimals: int = 0) -> str:
     return formatted
 
 
+def _format_hours_minutes(value: object) -> str:
+    """Display decimal hours as a readable duration without changing calculations."""
+    try:
+        total_minutes = max(int(round(float(value or 0.0) * 60)), 0)
+    except (TypeError, ValueError):
+        total_minutes = 0
+    hours, minutes = divmod(total_minutes, 60)
+    if minutes == 0:
+        return f"{hours} h"
+    if hours == 0:
+        return f"{minutes} min"
+    return f"{hours} h {minutes:02d} min"
+
+
 def fmt_percent(value: object, decimals: int = 2) -> str:
     if value is None:
         return "—"
@@ -9087,7 +9101,7 @@ def render_calculadora_frete() -> None:
                 <div class="frete-result-item frete-result-item--cost">
                   <p class="frete-result-label">Custo estimado</p>
                   <p class="frete-result-value frete-result-value--cost">{h(fmt_brl(quote['estimated_cost'], compact_threshold=float('inf')))}</p>
-                  <p class="frete-result-note">{h(vehicle_cost_note)} por {h(fmt_num(quote['total_operation_hours'], 2))} h, sem margem.</p>
+                  <p class="frete-result-note">{h(vehicle_cost_note)} por {h(_format_hours_minutes(quote['total_operation_hours']))}, sem margem.</p>
                 </div>
               </div>
             </section>
@@ -9096,11 +9110,11 @@ def render_calculadora_frete() -> None:
               {assistant_breakdown_html}
               {labor_breakdown_html}
               <div class="frete-breakdown-card"><p>Hotel da dupla — {h(fmt_num(quote['hotel_days']))} diária(s)</p><strong>{h(fmt_brl(quote['hotel_cost'], compact_threshold=float('inf')))}</strong></div>
-              <div class="frete-breakdown-card"><p>Tempo de viagem a 80 km/h</p><strong>{h(fmt_num(quote['travel_hours'], 2))} h</strong></div>
-              <div class="frete-breakdown-card"><p>Tempo de descarga a {h(fmt_num(quote['unload_kg_per_hour'], 2))} kg/h</p><strong>{h(fmt_num(quote['unload_hours'], 2))} h</strong></div>
+              <div class="frete-breakdown-card"><p>Tempo de viagem a 80 km/h</p><strong>{h(_format_hours_minutes(quote['travel_hours']))}</strong></div>
+              <div class="frete-breakdown-card"><p>Tempo de descarga a {h(fmt_num(quote['unload_kg_per_hour'], 2))} kg/h</p><strong>{h(_format_hours_minutes(quote['unload_hours']))}</strong></div>
             </section>
             <div class="frete-memory">
-              <strong>Memória do cálculo:</strong> {vehicle_memory} Viagem: {h(fmt_num(quote_inputs['distance_km'], 1))} km ÷ 80 km/h = {h(fmt_num(quote['travel_hours'], 2))} h. Descarga: {h(fmt_num(quote_inputs['weight_kg'], 2))} kg ÷ {h(fmt_num(quote['unload_kg_per_hour'], 2))} kg/h = {h(fmt_num(quote['unload_hours'], 2))} h. Tempo total: {h(fmt_num(quote['total_operation_hours'], 2))} h. {labor_memory} Hotel da dupla: {h(fmt_num(quote['hotel_days']))} diária(s) completa(s) de 10 h × {h(fmt_brl(quote['hotel_daily_rate'], compact_threshold=float('inf')))} = {h(fmt_brl(quote['hotel_cost'], compact_threshold=float('inf')))}. A diária de hotel já cobre o quarto duplo, sem multiplicar pelo número de funcionários. Somando todos os componentes, o custo estimado é {h(fmt_brl(quote['estimated_cost'], compact_threshold=float('inf')))}; a margem acrescenta {h(fmt_brl(quote['margin_value'], compact_threshold=float('inf')))}.
+              <strong>Memória do cálculo:</strong> {vehicle_memory} Viagem: {h(fmt_num(quote_inputs['distance_km'], 1))} km ÷ 80 km/h = {h(_format_hours_minutes(quote['travel_hours']))}. Descarga: {h(fmt_num(quote_inputs['weight_kg'], 2))} kg ÷ {h(fmt_num(quote['unload_kg_per_hour'], 2))} kg/h = {h(_format_hours_minutes(quote['unload_hours']))}. Tempo total: {h(_format_hours_minutes(quote['total_operation_hours']))}. {labor_memory} Hotel da dupla: {h(fmt_num(quote['hotel_days']))} diária(s) completa(s) de 10 h × {h(fmt_brl(quote['hotel_daily_rate'], compact_threshold=float('inf')))} = {h(fmt_brl(quote['hotel_cost'], compact_threshold=float('inf')))}. A diária de hotel já cobre o quarto duplo, sem multiplicar pelo número de funcionários. Somando todos os componentes, o custo estimado é {h(fmt_brl(quote['estimated_cost'], compact_threshold=float('inf')))}; a margem acrescenta {h(fmt_brl(quote['margin_value'], compact_threshold=float('inf')))}.
             </div>
             """
         )
@@ -9130,10 +9144,10 @@ def render_calculadora_frete() -> None:
         export_breakdown.extend(
             [
                 (f"Hotel da dupla - {fmt_num(quote['hotel_days'])} diária(s)", fmt_brl(quote["hotel_cost"], compact_threshold=float("inf"))),
-                ("Tempo de viagem a 80 km/h", f"{fmt_num(quote['travel_hours'], 2)} h"),
+                ("Tempo de viagem a 80 km/h", _format_hours_minutes(quote["travel_hours"])),
                 (
                     f"Tempo de descarga a {fmt_num(quote['unload_kg_per_hour'], 2)} kg/h",
-                    f"{fmt_num(quote['unload_hours'], 2)} h",
+                    _format_hours_minutes(quote["unload_hours"]),
                 ),
             ]
         )
@@ -9145,7 +9159,7 @@ def render_calculadora_frete() -> None:
                 f"{'incluídos' if include_hotels else 'excluídos'} | margem de {fmt_num(quote_inputs['margin_percent'], 1)}% incluída."
             ),
             cost_note=(
-                f"{vehicle_cost_note} por {fmt_num(quote['total_operation_hours'], 2)} h, sem margem."
+                f"{vehicle_cost_note} por {_format_hours_minutes(quote['total_operation_hours'])}, sem margem."
             ),
             breakdown=export_breakdown,
         )
@@ -20365,8 +20379,8 @@ def _render_route_freight_calculator(
           {assistant_breakdown_html}
           {labor_breakdown_html}
           <div class="frete-breakdown-card"><p>Hotel — {h(fmt_num(quote['hotel_days']))} diária(s)</p><strong>{h(fmt_brl(quote['hotel_cost'], compact_threshold=float('inf')))}</strong></div>
-          <div class="frete-breakdown-card"><p>Tempo de viagem</p><strong>{h(fmt_num(quote['travel_hours'], 2))} h</strong></div>
-          <div class="frete-breakdown-card"><p>Tempo de descarga a {h(fmt_num(quote['unload_kg_per_hour'], 2))} kg/h</p><strong>{h(fmt_num(quote['unload_hours'], 2))} h</strong></div>
+          <div class="frete-breakdown-card"><p>Tempo de viagem</p><strong>{h(_format_hours_minutes(quote['travel_hours']))}</strong></div>
+          <div class="frete-breakdown-card"><p>Tempo de descarga a {h(fmt_num(quote['unload_kg_per_hour'], 2))} kg/h</p><strong>{h(_format_hours_minutes(quote['unload_hours']))}</strong></div>
         </section>
         """
     )
@@ -20437,8 +20451,8 @@ def _render_route_freight_calculator(
         )
         st.markdown(
             f"{vehicle_memory}  \n"
-            f"**Viagem:** {fmt_num(distance_km, 1)} km ÷ 80 km/h = {fmt_num(quote['travel_hours'], 2)} h.  \n"
-            f"**Descarga:** {fmt_num(weight_kg, 2)} kg ÷ {fmt_num(quote['unload_kg_per_hour'], 2)} kg/h = {fmt_num(quote['unload_hours'], 2)} h.  \n"
+            f"**Viagem:** {fmt_num(distance_km, 1)} km ÷ 80 km/h = {_format_hours_minutes(quote['travel_hours'])}.  \n"
+            f"**Descarga:** {fmt_num(weight_kg, 2)} kg ÷ {fmt_num(quote['unload_kg_per_hour'], 2)} kg/h = {_format_hours_minutes(quote['unload_hours'])}.  \n"
             f"{labor_memory}  \n"
             f"**Hotel:** {fmt_num(quote['hotel_days'])} diária(s) × "
             f"{fmt_brl(quote['hotel_daily_rate'], compact_threshold=float('inf'))} = **{fmt_brl(quote['hotel_cost'])}**."

@@ -993,6 +993,11 @@ class RoutesDashboardTests(unittest.TestCase):
         self.assertEqual(profile["unload_kg_per_hour"], 500)
         self.assertIn("horas trabalhadas", profile["unload_productivity_source"])
 
+    def test_decimal_hours_are_displayed_as_hours_and_minutes(self):
+        self.assertEqual(dashboard._format_hours_minutes(13.94), "13 h 56 min")
+        self.assertEqual(dashboard._format_hours_minutes(4.41), "4 h 25 min")
+        self.assertEqual(dashboard._format_hours_minutes(2.0), "2 h")
+
     def test_freight_quote_uses_editable_unload_rate_and_individual_trip_has_no_helper(self):
         quote = dashboard._calculate_freight_quote(
             {"rate_per_km": 5.0, "hotel_daily_rate": 0.0, "is_freighter": False},
