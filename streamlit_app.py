@@ -1447,6 +1447,25 @@ def inject_css() -> None:
           box-shadow: 0 16px 34px rgba(28,45,107,.22);
         }}
 
+        .frete-result-stamp {{
+          display: flex;
+          justify-content: center;
+          margin: -12px 0 14px;
+        }}
+
+        .frete-result-stamp img {{
+          width: 34px;
+          height: 34px;
+          padding: 4px;
+          object-fit: contain;
+          border: 1px solid rgba(255,255,255,.72);
+          border-radius: 50%;
+          opacity: .78;
+          transform: rotate(-8deg);
+          filter: saturate(.82) contrast(1.08);
+          box-shadow: 0 0 0 2px rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.22);
+        }}
+
         .frete-result-grid {{
           display: grid;
           grid-template-columns: 1.25fr .75fr;
@@ -4692,6 +4711,56 @@ def _freight_historical_context() -> tuple[dict, dict[str, float]]:
     for key in ("hotel_cost", "hotel_reservations", "hotel_daily_rate"):
         general_reference[key] = float(hotel_reference.get(key) or 0.0)
     return base_historical, general_reference
+
+
+def _apply_general_hotel_reference(profile: dict[str, object], general: dict[str, float]) -> dict[str, object]:
+    """Mantém hospedagem como referência geral, sem depender da placa escolhida."""
+    updated = dict(profile)
+    hotel_cost = max(float(general.get("hotel_cost") or 0.0), 0.0)
+    hotel_reservations = max(float(general.get("hotel_reservations") or 0.0), 0.0)
+    hotel_daily_rate = max(float(general.get("hotel_daily_rate") or 0.0), 0.0)
+    updated.update(
+        {
+            "has_hotel": bool(hotel_daily_rate and (hotel_reservations or hotel_cost)),
+            "hotel_trips": int(round(hotel_reservations)),
+            "hotel_total": hotel_cost,
+        }
+    )
+    return updated
+
+
+def _freight_stamp_html() -> str:
+    logo = logo_data_uri()
+    if not logo:
+        return ""
+    return (
+        '<div class="frete-result-stamp" aria-label="Logo JR">'
+        f'<img src="{logo}" alt="JR">'
+        "</div>"
+    )
+
+
+def _freight_persistent_default(key: str, default: object) -> object:
+    """Atualiza o padrão de um campo sem apagar uma edição do usuário."""
+    defaults = st.session_state.setdefault("frete_input_defaults_v2", {})
+    previous_default = defaults.get(key)
+    current_value = st.session_state.get(key)
+    if key not in st.session_state or (
+        previous_default is not None and _freight_values_equal(current_value, previous_default)
+    ):
+        st.session_state[key] = default
+    defaults[key] = default
+    return default
+
+
+def _freight_values_equal(left: object, right: object) -> bool:
+    try:
+        return math.isclose(float(left), float(right), rel_tol=0.0, abs_tol=1e-9)
+    except (TypeError, ValueError):
+        try:
+            return bool(left == right)
+        except (TypeError, ValueError):
+            return False
 
 
 def _freight_assistant_daily_rate(route_name: object) -> float:
@@ -8523,10 +8592,7 @@ def render_calculadora_frete() -> None:
             else:
                 scenario_profile = plate_profile
                 scenario_label = selected_plate or "média da frota"
-            if not use_route and not selected_plate and general_reference.get("hotel_reservations", 0) > 0:
-                scenario_profile["has_hotel"] = True
-                scenario_profile["hotel_trips"] = int(general_reference["hotel_reservations"])
-                scenario_profile["hotel_total"] = float(general_reference.get("hotel_cost") or 0.0)
+            scenario_profile = _apply_general_hotel_reference(scenario_profile, general_reference)
 
             scenario_token = hashlib.sha256(
                 f"{simulation_mode}|{selected_route or ''}|{vehicle_choice}".encode("utf-8")
@@ -8536,18 +8602,19 @@ def render_calculadora_frete() -> None:
                 plate_profile.get("unload_kg_per_hour"),
             )
             has_hotel = bool(scenario_profile.get("has_hotel"))
-            hotel_key = f"frete_include_hotels_{scenario_token}"
+            hotel_key = "frete_include_hotels_v2"
+            hotel_default = _freight_persistent_default(hotel_key, has_hotel)
             if not has_hotel and st.session_state.get(hotel_key):
                 st.session_state[hotel_key] = False
             include_hotels = st.checkbox(
                 "Incluir hotéis no cálculo",
-                value=has_hotel,
+                value=bool(hotel_default),
                 disabled=not has_hotel,
                 key=hotel_key,
                 help=(
-                    f"O histórico de {scenario_label} possui hospedagem vinculada."
+                    "A hospedagem usa a média geral do histórico, independente da placa escolhida."
                     if has_hotel
-                    else f"O histórico de {scenario_label} não possui hospedagem; o custo ficará zerado."
+                    else "Não há média geral de hospedagem cadastrada; o custo ficará zerado."
                 ),
             )
             st.caption(
@@ -8583,21 +8650,28 @@ def render_calculadora_frete() -> None:
                     )
             input_cols = st.columns(3)
             with input_cols[0]:
+                weight_key = "frete_weight_kg_v2"
                 weight_kg = st.number_input(
                     "Peso da carga (kg)",
                     min_value=0.0,
-                    value=float(scenario_profile.get("average_weight_kg") or 1000.0),
+                    value=float(
+                        _freight_persistent_default(
+                            weight_key,
+                            float(scenario_profile.get("average_weight_kg") or 1000.0),
+                        )
+                    ),
                     step=100.0,
                     format="%.2f",
-                    key=f"frete_weight_kg_{scenario_token}",
+                    key=weight_key,
                 )
                 individual_trip = st.checkbox(
                     "Viagem individual — somente motorista",
                     value=False,
-                    key=f"frete_individual_{scenario_token}",
+                    key="frete_individual_v2",
                     help="Ao ativar, a quantidade e todos os custos de ajudantes ficam zerados.",
                 )
                 if individual_trip:
+                    helper_key = "frete_helpers_individual_v2"
                     helper_count_input = st.number_input(
                         "Quantidade de ajudantes",
                         min_value=0,
@@ -8605,35 +8679,43 @@ def render_calculadora_frete() -> None:
                         value=0,
                         step=1,
                         disabled=True,
-                        key=f"frete_helpers_individual_{scenario_token}",
+                        key=helper_key,
                     )
                 else:
+                    helper_key = "frete_helpers_v2"
                     helper_count_input = st.number_input(
                         "Quantidade de ajudantes",
                         min_value=0,
                         max_value=19,
                         value=1,
                         step=1,
-                        key=f"frete_helpers_{scenario_token}",
+                        key=helper_key,
                         help="Quantidade de ajudantes além do motorista.",
                     )
             with input_cols[1]:
+                distance_key = "frete_distance_km_v2"
                 distance_km = st.number_input(
                     "Distância total (km)",
                     min_value=0.0,
-                    value=float(scenario_profile.get("average_distance_km") or 100.0),
+                    value=float(
+                        _freight_persistent_default(
+                            distance_key,
+                            float(scenario_profile.get("average_distance_km") or 100.0),
+                        )
+                    ),
                     step=10.0,
                     format="%.1f",
-                    key=f"frete_distance_km_{scenario_token}",
+                    key=distance_key,
                 )
                 st.caption("A distância deve conter ida e volta.")
+                unload_key = "frete_unload_kg_per_hour_v2"
                 unload_kg_per_hour = st.number_input(
                     "Produtividade da descarga (kg/h)",
                     min_value=1.0,
-                    value=historical_unload_rate,
+                    value=float(_freight_persistent_default(unload_key, historical_unload_rate)),
                     step=10.0,
                     format="%.2f",
-                    key=f"frete_unload_kg_per_hour_{scenario_token}",
+                    key=unload_key,
                     help="Média calculada com as viagens concluídas da placa. O valor pode ser alterado somente nesta simulação.",
                 )
                 unload_samples = int(plate_profile.get("unload_sample_count") or 0)
@@ -8650,6 +8732,7 @@ def render_calculadora_frete() -> None:
                 else:
                     st.caption("Sem tempo calculável para essa placa; padrão editável de 350 kg/h.")
             with input_cols[2]:
+                margin_key = "frete_margin_percent_v2"
                 margin_percent = st.number_input(
                     "Margem de segurança (%)",
                     min_value=0.0,
@@ -8657,7 +8740,7 @@ def render_calculadora_frete() -> None:
                     value=10.0,
                     step=1.0,
                     format="%.1f",
-                    key=f"frete_margin_percent_{scenario_token}",
+                    key=margin_key,
                     help="Percentual aplicado sobre o custo estimado da operação.",
                 )
                 st.write("")
@@ -8665,48 +8748,52 @@ def render_calculadora_frete() -> None:
                     "Atualizar cálculo",
                     type="primary",
                     width="stretch",
-                    key=f"frete_refresh_{scenario_token}",
+                    key="frete_refresh_v2",
                 )
             st.markdown("#### Salários e diárias da equipe")
             scenario_daily_rate = _freight_assistant_daily_rate(selected_route or "")
             team_cols = st.columns(4)
             with team_cols[0]:
+                driver_hourly_key = "frete_driver_hourly_v2"
                 driver_hourly_rate = st.number_input(
                     "Salário do motorista por hora (R$)",
                     min_value=0.0,
-                    value=default_hourly_rate,
+                    value=float(_freight_persistent_default(driver_hourly_key, default_hourly_rate)),
                     step=1.0,
                     format="%.2f",
-                    key=f"frete_driver_hourly_{selected_plate or 'sem_placa'}",
+                    key=driver_hourly_key,
                 )
             with team_cols[1]:
+                helper_hourly_key = "frete_helper_hourly_v2"
                 helper_hourly_rate = st.number_input(
                     "Salário do ajudante por hora (R$)",
                     min_value=0.0,
-                    value=default_hourly_rate,
+                    value=float(_freight_persistent_default(helper_hourly_key, default_hourly_rate)),
                     step=1.0,
                     format="%.2f",
-                    key=f"frete_helper_hourly_{selected_plate or 'sem_placa'}",
+                    key=helper_hourly_key,
                     disabled=bool(individual_trip),
                 )
             with team_cols[2]:
+                driver_daily_key = "frete_driver_daily_v2"
                 driver_daily_rate = st.number_input(
                     "Diária do motorista (R$)",
                     min_value=0.0,
-                    value=scenario_daily_rate,
+                    value=float(_freight_persistent_default(driver_daily_key, scenario_daily_rate)),
                     step=10.0,
                     format="%.2f",
-                    key=f"frete_driver_daily_{scenario_token}",
+                    key=driver_daily_key,
                     help="R$ 32 para Divinópolis/Carmo do Cajuru e R$ 100 para outras cidades. É editável nesta simulação.",
                 )
             with team_cols[3]:
+                assistant_daily_key = "frete_assistant_daily_v2"
                 assistant_daily_rate = st.number_input(
                     "Diária do ajudante (R$)",
                     min_value=0.0,
-                    value=scenario_daily_rate,
+                    value=float(_freight_persistent_default(assistant_daily_key, scenario_daily_rate)),
                     step=1.0,
                     format="%.2f",
-                    key=f"frete_assistant_daily_{scenario_token}",
+                    key=assistant_daily_key,
                     disabled=bool(individual_trip),
                     help="R$ 32 para Divinópolis/Carmo do Cajuru e R$ 100 para outras cidades. É editável nesta simulação.",
                 )
@@ -8718,22 +8805,29 @@ def render_calculadora_frete() -> None:
             if is_freighter:
                 freighter_cols = st.columns(2)
                 with freighter_cols[0]:
+                    freighter_daily_key = "frete_daily_override_v2"
                     freighter_daily_rate_override = st.number_input(
                         "Diária do freteiro (R$) — somente nesta simulação",
                         min_value=0.0,
-                        value=float(plate_reference.get("freighter_daily_rate") or 0.0),
+                        value=float(
+                            _freight_persistent_default(
+                                freighter_daily_key,
+                                float(plate_reference.get("freighter_daily_rate") or 0.0),
+                            )
+                        ),
                         step=10.0,
                         format="%.2f",
-                        key=f"frete_daily_override_{selected_plate}",
+                        key=freighter_daily_key,
                     )
                 with freighter_cols[1]:
+                    freighter_excess_key = "frete_excess_rate_v2"
                     freighter_excess_km_rate = st.number_input(
                         "Valor por KM acima de 120 km (R$/km)",
                         min_value=0.0,
                         value=FREIGHT_FREIGHTER_EXCESS_RATE,
                         step=0.10,
                         format="%.2f",
-                        key=f"frete_excess_rate_{selected_plate}",
+                        key=freighter_excess_key,
                     )
                 st.caption(
                     "A diária cobre os primeiros 120 km. Cada jornada iniciada de até 10 horas conta como uma diária, "
@@ -8832,9 +8926,11 @@ def render_calculadora_frete() -> None:
                 f"{h(fmt_brl(quote['helper_daily_rate'], compact_threshold=float('inf')))} = {h(fmt_brl(quote['helper_daily_cost']))}."
             )
         )
+        frete_stamp = _freight_stamp_html()
         st.html(
             f"""
             <section class="frete-result-hero">
+              {frete_stamp}
               <div class="frete-result-grid">
                 <div class="frete-result-item">
                   <p class="frete-result-label">Frete sugerido</p>
@@ -8884,7 +8980,7 @@ def render_calculadora_frete() -> None:
                 ),
             )
             rate_cols[2].metric(
-                "Diária média da dupla",
+                "Diária média geral do hotel",
                 fmt_brl(plate_reference["hotel_daily_rate"], compact_threshold=float("inf")),
             )
             rate_cols[3].metric(
@@ -8916,7 +9012,7 @@ def render_calculadora_frete() -> None:
                 )
                 + "Salário e diária são componentes diferentes e são somados. Na frota própria entram motorista e ajudante(s); "
                 + "no Freteiro entram separadamente o salário e a diária do(s) ajudante(s), pois o motorista está coberto pelo contrato. "
-                + "O hotel usa os blocos completos de 10 horas × a média histórica por reserva da dupla."
+                + "O hotel usa os blocos completos de 10 horas × a média geral histórica por reserva da dupla."
             )
             vehicle_basis_explanation = (
                 f"O custo do freteiro usa {plate_reference['freighter_daily_rate_source']}: "
@@ -19721,10 +19817,7 @@ def _render_route_freight_calculator(
     )
     route_history = route_json("rotas", history_params)
     profile = _route_freight_profile(route_history)
-    if without_route and not selected_plate and general_reference.get("hotel_reservations", 0) > 0:
-        profile["has_hotel"] = True
-        profile["hotel_trips"] = int(general_reference["hotel_reservations"])
-        profile["hotel_total"] = float(general_reference.get("hotel_cost") or 0.0)
+    profile = _apply_general_hotel_reference(profile, general_reference)
     plate_reference = _freight_plate_reference(
         rows_by_plate.get(str(selected_plate or ""), {}),
         general_reference,
@@ -19748,7 +19841,7 @@ def _render_route_freight_calculator(
     profile_cols[1].metric(f"Peso médio da {average_basis}", fmt_peso(profile.get("average_weight_kg")))
     profile_cols[2].metric(f"KM médio da {average_basis}", f"{fmt_num(profile.get('average_distance_km'), 1)} km")
     profile_cols[3].metric("Duração média", _format_days_hours(profile.get("average_trip_days")))
-    profile_cols[4].metric("Viagens com hotel", fmt_num(profile.get("hotel_trips"), 0))
+    profile_cols[4].metric("Hospedagens na média geral", fmt_num(profile.get("hotel_trips"), 0))
     st.caption(
         f"Peso, KM, duração e produtividade são médias das viagens concluídas da {average_basis} em todo o histórico. "
         "Você pode alterar os valores abaixo para testar outro cenário."
@@ -19863,9 +19956,9 @@ def _render_route_freight_calculator(
                 disabled=not has_hotel,
                 key=hotel_key,
                 help=(
-                    f"Disponível porque a {average_basis} possui hospedagem vinculada no histórico."
+                    "A hospedagem usa a média geral do histórico, independente da placa escolhida."
                     if has_hotel
-                    else f"A {average_basis} não possui hospedagem vinculada; hotel não será incluído."
+                    else "Não há média geral de hospedagem cadastrada; hotel não será incluído."
                 ),
             )
 
@@ -19960,13 +20053,13 @@ def _render_route_freight_calculator(
 
     if not has_hotel:
         st.info(
-            f"A {average_basis} não possui hotel no histórico. Mesmo que a operação ultrapasse 10 horas, a simulação "
+            "Não há média geral de hospedagem cadastrada. Mesmo que a operação ultrapasse 10 horas, a simulação "
             "mantém o hotel em R$ 0,00."
         )
     elif include_hotels:
         st.success(
-            f"Hotel habilitado: {fmt_num(profile.get('hotel_trips'), 0)} viagem(ns) da {average_basis} possuem "
-            "hospedagem vinculada."
+            f"Hotel habilitado pela média geral: {fmt_num(profile.get('hotel_trips'), 0)} hospedagem(ns) "
+            "consideradas no histórico."
         )
 
     quote_inputs = {
@@ -20024,9 +20117,9 @@ def _render_route_freight_calculator(
         else "Caminhão na distância"
     )
     vehicle_cost_note = (
-        "Freteiro + salário e diária do(s) ajudante(s) + hotel permitido pelo histórico, sem margem."
+        "Freteiro + salário e diária do(s) ajudante(s) + hotel pela média geral, sem margem."
         if is_freighter
-        else "Caminhão + salários + diárias da equipe + hotel permitido pelo histórico, sem margem."
+        else "Caminhão + salários + diárias da equipe + hotel pela média geral, sem margem."
     )
     assistant_breakdown_html = (
         f'<div class="frete-breakdown-card"><p>Diária do(s) ajudante(s) — {h(fmt_num(quote["helper_count"], 0))} × {h(fmt_num(quote["assistant_days"], 0))} dia(s)</p>'
@@ -20048,9 +20141,11 @@ def _render_route_freight_calculator(
             f'<strong>{h(fmt_brl(quote["helper_daily_cost"], compact_threshold=float("inf")))}</strong></div>'
         )
     )
+    frete_stamp = _freight_stamp_html()
     st.html(
         f"""
         <section class="frete-result-hero">
+          {frete_stamp}
           <div class="frete-result-grid">
             <div class="frete-result-item">
               <p class="frete-result-label">Frete sugerido</p>

@@ -929,6 +929,25 @@ class RoutesDashboardTests(unittest.TestCase):
         self.assertTrue(profile["has_hotel"])
         self.assertEqual(profile["hotel_trips"], 1)
 
+    def test_freight_hotel_reference_uses_general_average_not_plate_profile(self):
+        profile = dashboard._apply_general_hotel_reference(
+            {"has_hotel": False, "hotel_trips": 0, "hotel_total": 0},
+            {"hotel_cost": 220, "hotel_reservations": 1, "hotel_daily_rate": 220},
+        )
+
+        self.assertTrue(profile["has_hotel"])
+        self.assertEqual(profile["hotel_trips"], 1)
+        self.assertEqual(profile["hotel_total"], 220)
+
+    def test_freight_input_default_does_not_replace_user_edit(self):
+        state = {}
+        with patch.object(dashboard.st, "session_state", state):
+            self.assertEqual(dashboard._freight_persistent_default("campo", 100), 100)
+            self.assertEqual(dashboard._freight_persistent_default("campo", 200), 200)
+            state["campo"] = 175
+            self.assertEqual(dashboard._freight_persistent_default("campo", 300), 300)
+            self.assertEqual(state["campo"], 175)
+
     def test_route_freight_profile_calculates_unload_productivity_from_completed_routes(self):
         data = {
             "tempos_rotas": [
