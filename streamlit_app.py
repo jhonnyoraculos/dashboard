@@ -4810,7 +4810,7 @@ def _compose_freight_result_image(
     value_font = report_font(52, bold=True)
     note_font = report_font(16)
     draw.text((left_x, hero_y + 92), "FRETE SUGERIDO", font=label_font, fill="#ffffff")
-    draw.text((left_x, hero_y + 124), export_text(suggested_freight), font=value_font, fill="#ffffff")
+    draw.text((left_x, hero_y + 124), clean_text(suggested_freight), font=value_font, fill="#ffffff")
     draw_wrapped_text(
         draw,
         suggested_note,
@@ -4819,9 +4819,10 @@ def _compose_freight_result_image(
         fill="#eef2ff",
         max_width=divider_x - left_x - 34,
         line_gap=3,
+        ascii_only=False,
     )
     draw.text((right_x, hero_y + 92), "CUSTO ESTIMADO", font=label_font, fill="#ffffff")
-    draw.text((right_x, hero_y + 128), export_text(estimated_cost), font=report_font(43, bold=True), fill="#ffffff")
+    draw.text((right_x, hero_y + 128), clean_text(estimated_cost), font=report_font(43, bold=True), fill="#ffffff")
     draw_wrapped_text(
         draw,
         cost_note,
@@ -4830,13 +4831,29 @@ def _compose_freight_result_image(
         fill="#eef2ff",
         max_width=width - margin - right_x - 28,
         line_gap=3,
+        ascii_only=False,
     )
 
     for index, (label, value) in enumerate(breakdown):
         row, column = divmod(index, card_columns)
         x = margin + column * (card_width + gap)
         y = card_y + row * (card_height + gap)
-        draw_liquid_export_card(canvas, (x, y, x + card_width, y + card_height), radius=18, outline="#cbd9ff")
+        card_shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        card_shadow_draw = ImageDraw.Draw(card_shadow)
+        card_shadow_draw.rounded_rectangle(
+            (x + 5, y + 7, x + card_width + 5, y + card_height + 9),
+            radius=16,
+            fill=(28, 45, 107, 28),
+        )
+        card_shadow = card_shadow.filter(ImageFilter.GaussianBlur(10))
+        _paste_rgba(canvas, card_shadow)
+        draw.rounded_rectangle(
+            (x, y, x + card_width, y + card_height),
+            radius=16,
+            fill="#ffffff",
+            outline="#cbd9ff",
+            width=2,
+        )
         draw_wrapped_text(
             draw,
             label.upper(),
@@ -4845,10 +4862,11 @@ def _compose_freight_result_image(
             fill="#52617d",
             max_width=card_width - 44,
             line_gap=2,
+            ascii_only=False,
         )
         draw.text(
             (x + 22, y + 91),
-            export_text(value),
+            clean_text(value),
             font=report_font(27, bold=True),
             fill=JR_BLUE,
         )
@@ -6378,8 +6396,9 @@ def draw_wrapped_text(
     fill: str,
     max_width: int,
     line_gap: int = 6,
+    ascii_only: bool = True,
 ) -> int:
-    words = export_text(text).split()
+    words = (export_text(text) if ascii_only else clean_text(text)).split()
     lines: list[str] = []
     current = ""
     for word in words:
