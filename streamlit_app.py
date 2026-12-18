@@ -4810,7 +4810,7 @@ def _compose_freight_result_image(
     value_font = report_font(52, bold=True)
     note_font = report_font(16)
     draw.text((left_x, hero_y + 92), "FRETE SUGERIDO", font=label_font, fill="#ffffff")
-    draw.text((left_x, hero_y + 124), clean_text(suggested_freight), font=value_font, fill="#ffffff")
+    draw.text((left_x, hero_y + 124), export_text(suggested_freight), font=value_font, fill="#ffffff")
     draw_wrapped_text(
         draw,
         suggested_note,
@@ -4819,10 +4819,9 @@ def _compose_freight_result_image(
         fill="#eef2ff",
         max_width=divider_x - left_x - 34,
         line_gap=3,
-        ascii_only=False,
     )
     draw.text((right_x, hero_y + 92), "CUSTO ESTIMADO", font=label_font, fill="#ffffff")
-    draw.text((right_x, hero_y + 128), clean_text(estimated_cost), font=report_font(43, bold=True), fill="#ffffff")
+    draw.text((right_x, hero_y + 128), export_text(estimated_cost), font=report_font(43, bold=True), fill="#ffffff")
     draw_wrapped_text(
         draw,
         cost_note,
@@ -4831,7 +4830,6 @@ def _compose_freight_result_image(
         fill="#eef2ff",
         max_width=width - margin - right_x - 28,
         line_gap=3,
-        ascii_only=False,
     )
 
     for index, (label, value) in enumerate(breakdown):
@@ -4862,11 +4860,10 @@ def _compose_freight_result_image(
             fill="#52617d",
             max_width=card_width - 44,
             line_gap=2,
-            ascii_only=False,
         )
         draw.text(
             (x + 22, y + 91),
-            clean_text(value),
+            export_text(value),
             font=report_font(27, bold=True),
             fill=JR_BLUE,
         )
@@ -9097,7 +9094,7 @@ def render_calculadora_frete() -> None:
             export_breakdown.extend(
                 [
                     (
-                        f"Diária do(s) ajudante(s) — {fmt_num(quote['helper_count'], 0)} × {fmt_num(quote['assistant_days'], 0)} dia(s)",
+                        f"Diária do(s) ajudante(s) - {fmt_num(quote['helper_count'], 0)} x {fmt_num(quote['assistant_days'], 0)} dia(s)",
                         fmt_brl(quote["assistant_cost"], compact_threshold=float("inf")),
                     ),
                     ("Salário do(s) ajudante(s)", fmt_brl(quote["helper_salary_cost"], compact_threshold=float("inf"))),
@@ -9109,14 +9106,14 @@ def render_calculadora_frete() -> None:
                     ("Salário do motorista", fmt_brl(quote["driver_salary_cost"], compact_threshold=float("inf"))),
                     ("Salário do(s) ajudante(s)", fmt_brl(quote["helper_salary_cost"], compact_threshold=float("inf"))),
                     (
-                        f"Diária do motorista — {fmt_num(quote['own_days'], 0)} dia(s)",
+                        f"Diária do motorista - {fmt_num(quote['own_days'], 0)} dia(s)",
                         fmt_brl(quote["driver_daily_cost"], compact_threshold=float("inf")),
                     ),
                 ]
             )
         export_breakdown.extend(
             [
-                (f"Hotel da dupla — {fmt_num(quote['hotel_days'])} diária(s)", fmt_brl(quote["hotel_cost"], compact_threshold=float("inf"))),
+                (f"Hotel da dupla - {fmt_num(quote['hotel_days'])} diária(s)", fmt_brl(quote["hotel_cost"], compact_threshold=float("inf"))),
                 ("Tempo de viagem a 80 km/h", f"{fmt_num(quote['travel_hours'], 2)} h"),
                 (
                     f"Tempo de descarga a {fmt_num(quote['unload_kg_per_hour'], 2)} kg/h",
@@ -9128,8 +9125,8 @@ def render_calculadora_frete() -> None:
             suggested_freight=fmt_brl(quote["suggested_freight"], compact_threshold=float("inf")),
             estimated_cost=fmt_brl(quote["estimated_cost"], compact_threshold=float("inf")),
             suggested_note=(
-                f"Base: {scenario_label} · {result_plate} · hotéis "
-                f"{'incluídos' if include_hotels else 'excluídos'} · margem de {fmt_num(quote_inputs['margin_percent'], 1)}% incluída."
+                f"Base: {scenario_label} | {result_plate} | hotéis "
+                f"{'incluídos' if include_hotels else 'excluídos'} | margem de {fmt_num(quote_inputs['margin_percent'], 1)}% incluída."
             ),
             cost_note=(
                 f"{vehicle_cost_note} por {fmt_num(quote['total_operation_hours'], 2)} h, sem margem."
