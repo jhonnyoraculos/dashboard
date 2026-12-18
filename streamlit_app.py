@@ -15,6 +15,7 @@ import subprocess
 import unicodedata
 import zipfile
 from difflib import SequenceMatcher
+from functools import lru_cache
 from io import BytesIO
 from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
@@ -4810,7 +4811,7 @@ def _compose_freight_result_image(
     value_font = report_font(52, bold=True)
     note_font = report_font(16)
     draw.text((left_x, hero_y + 92), "FRETE SUGERIDO", font=label_font, fill="#ffffff")
-    draw.text((left_x, hero_y + 124), export_text(suggested_freight), font=value_font, fill="#ffffff")
+    draw.text((left_x, hero_y + 124), clean_text(suggested_freight), font=value_font, fill="#ffffff")
     draw_wrapped_text(
         draw,
         suggested_note,
@@ -4819,9 +4820,10 @@ def _compose_freight_result_image(
         fill="#eef2ff",
         max_width=divider_x - left_x - 34,
         line_gap=3,
+        ascii_only=False,
     )
     draw.text((right_x, hero_y + 92), "CUSTO ESTIMADO", font=label_font, fill="#ffffff")
-    draw.text((right_x, hero_y + 128), export_text(estimated_cost), font=report_font(43, bold=True), fill="#ffffff")
+    draw.text((right_x, hero_y + 128), clean_text(estimated_cost), font=report_font(43, bold=True), fill="#ffffff")
     draw_wrapped_text(
         draw,
         cost_note,
@@ -4830,6 +4832,7 @@ def _compose_freight_result_image(
         fill="#eef2ff",
         max_width=width - margin - right_x - 28,
         line_gap=3,
+        ascii_only=False,
     )
 
     for index, (label, value) in enumerate(breakdown):
@@ -4849,8 +4852,6 @@ def _compose_freight_result_image(
             (x, y, x + card_width, y + card_height),
             radius=16,
             fill="#ffffff",
-            outline="#cbd9ff",
-            width=2,
         )
         draw_wrapped_text(
             draw,
@@ -4860,10 +4861,11 @@ def _compose_freight_result_image(
             fill="#52617d",
             max_width=card_width - 44,
             line_gap=2,
+            ascii_only=False,
         )
         draw.text(
             (x + 22, y + 91),
-            export_text(value),
+            clean_text(value),
             font=report_font(27, bold=True),
             fill=JR_BLUE,
         )
@@ -6360,8 +6362,21 @@ def multi_bar_chart(
     return update_figure_meta(fig, jr_compare_series_count=series_count, jr_full_width=_compare_chart_full_width(series_count))
 
 
+@lru_cache(maxsize=64)
 def report_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
+    fontconfig_name = "DejaVu Sans:style=Bold" if bold else "DejaVu Sans:style=Book"
+    fontconfig_path = ""
+    try:
+        fontconfig_path = subprocess.run(
+            ["fc-match", "-f", "%{file}", fontconfig_name],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        fontconfig_path = ""
     candidates = [
+        fontconfig_path,
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
         "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf" if bold else "/usr/share/fonts/truetype/freefont/FreeSans.ttf",
