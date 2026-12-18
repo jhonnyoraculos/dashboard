@@ -6376,6 +6376,7 @@ def report_font(size: int, *, bold: bool = False) -> ImageFont.ImageFont:
     except (OSError, subprocess.SubprocessError):
         fontconfig_path = ""
     candidates = [
+        str(Path(__file__).parent / "static" / "fonts" / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")),
         fontconfig_path,
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
