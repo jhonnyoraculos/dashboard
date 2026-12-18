@@ -4740,6 +4740,121 @@ def _freight_stamp_html() -> str:
     )
 
 
+def _compose_freight_result_image(
+    *,
+    suggested_freight: str,
+    estimated_cost: str,
+    suggested_note: str,
+    cost_note: str,
+    breakdown: list[tuple[str, str]],
+) -> Image.Image:
+    """Cria o recorte visual do resultado da calculadora para exportação."""
+    width = 1600
+    margin = 56
+    gap = 20
+    hero_y = 34
+    hero_height = 270
+    card_y = hero_y + hero_height + 24
+    card_height = 142
+    card_columns = 5
+    card_width = (width - margin * 2 - gap * (card_columns - 1)) // card_columns
+    rows = max(1, math.ceil(len(breakdown) / card_columns))
+    height = card_y + rows * card_height + max(rows - 1, 0) * gap + 30
+    canvas = Image.new("RGB", (width, height), "#f7f9fd")
+
+    shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    shadow_draw = ImageDraw.Draw(shadow)
+    shadow_draw.rounded_rectangle(
+        (margin + 8, hero_y + 12, width - margin + 8, hero_y + hero_height + 16),
+        radius=30,
+        fill=(28, 45, 107, 56),
+    )
+    shadow = shadow.filter(ImageFilter.GaussianBlur(16))
+    _paste_rgba(canvas, shadow)
+
+    draw = ImageDraw.Draw(canvas)
+    hero_box = (margin, hero_y, width - margin, hero_y + hero_height)
+    draw.rounded_rectangle(hero_box, radius=28, fill=_hex_rgb("#202d70"))
+
+    if LOGO_PATH.exists():
+        try:
+            logo = Image.open(LOGO_PATH).convert("RGBA")
+            logo.thumbnail((34, 34), Image.Resampling.LANCZOS)
+            stamp_size = 52
+            stamp = Image.new("RGBA", (stamp_size, stamp_size), (0, 0, 0, 0))
+            stamp_draw = ImageDraw.Draw(stamp)
+            stamp_draw.ellipse(
+                (2, 2, stamp_size - 3, stamp_size - 3),
+                fill=(255, 255, 255, 32),
+                outline=(255, 255, 255, 190),
+                width=2,
+            )
+            stamp.paste(
+                logo,
+                ((stamp_size - logo.width) // 2, (stamp_size - logo.height) // 2),
+                logo,
+            )
+            canvas.paste(stamp, ((width - stamp_size) // 2, hero_y + 14), stamp)
+        except Exception:
+            pass
+
+    divider_x = margin + int((width - margin * 2) * 0.62)
+    draw.line(
+        (divider_x, hero_y + 84, divider_x, hero_y + hero_height - 38),
+        fill=(255, 255, 255, 82),
+        width=2,
+    )
+    left_x = margin + 36
+    right_x = divider_x + 38
+    label_font = report_font(17, bold=True)
+    value_font = report_font(52, bold=True)
+    note_font = report_font(16)
+    draw.text((left_x, hero_y + 92), "FRETE SUGERIDO", font=label_font, fill="#ffffff")
+    draw.text((left_x, hero_y + 124), export_text(suggested_freight), font=value_font, fill="#ffffff")
+    draw_wrapped_text(
+        draw,
+        suggested_note,
+        (left_x, hero_y + 207),
+        font=note_font,
+        fill="#eef2ff",
+        max_width=divider_x - left_x - 34,
+        line_gap=3,
+    )
+    draw.text((right_x, hero_y + 92), "CUSTO ESTIMADO", font=label_font, fill="#ffffff")
+    draw.text((right_x, hero_y + 128), export_text(estimated_cost), font=report_font(43, bold=True), fill="#ffffff")
+    draw_wrapped_text(
+        draw,
+        cost_note,
+        (right_x, hero_y + 207),
+        font=note_font,
+        fill="#eef2ff",
+        max_width=width - margin - right_x - 28,
+        line_gap=3,
+    )
+
+    for index, (label, value) in enumerate(breakdown):
+        row, column = divmod(index, card_columns)
+        x = margin + column * (card_width + gap)
+        y = card_y + row * (card_height + gap)
+        draw_liquid_export_card(canvas, (x, y, x + card_width, y + card_height), radius=18, outline="#cbd9ff")
+        draw_wrapped_text(
+            draw,
+            label.upper(),
+            (x + 22, y + 20),
+            font=report_font(15, bold=True),
+            fill="#52617d",
+            max_width=card_width - 44,
+            line_gap=2,
+        )
+        draw.text(
+            (x + 22, y + 91),
+            export_text(value),
+            font=report_font(27, bold=True),
+            fill=JR_BLUE,
+        )
+    return canvas
+
+
 def _freight_persistent_default(key: str, default: object) -> object:
     """Atualiza o padrão de um campo sem apagar uma edição do usuário."""
     defaults = st.session_state.setdefault("frete_input_defaults_v2", {})
@@ -8956,6 +9071,60 @@ def render_calculadora_frete() -> None:
               <strong>Memória do cálculo:</strong> {vehicle_memory} Viagem: {h(fmt_num(quote_inputs['distance_km'], 1))} km ÷ 80 km/h = {h(fmt_num(quote['travel_hours'], 2))} h. Descarga: {h(fmt_num(quote_inputs['weight_kg'], 2))} kg ÷ {h(fmt_num(quote['unload_kg_per_hour'], 2))} kg/h = {h(fmt_num(quote['unload_hours'], 2))} h. Tempo total: {h(fmt_num(quote['total_operation_hours'], 2))} h. {labor_memory} Hotel da dupla: {h(fmt_num(quote['hotel_days']))} diária(s) completa(s) de 10 h × {h(fmt_brl(quote['hotel_daily_rate'], compact_threshold=float('inf')))} = {h(fmt_brl(quote['hotel_cost'], compact_threshold=float('inf')))}. A diária de hotel já cobre o quarto duplo, sem multiplicar pelo número de funcionários. Somando todos os componentes, o custo estimado é {h(fmt_brl(quote['estimated_cost'], compact_threshold=float('inf')))}; a margem acrescenta {h(fmt_brl(quote['margin_value'], compact_threshold=float('inf')))}.
             </div>
             """
+        )
+
+        export_breakdown = [(vehicle_cost_label, fmt_brl(quote["vehicle_component"], compact_threshold=float("inf")))]
+        if is_freighter:
+            export_breakdown.extend(
+                [
+                    (
+                        f"Diária do(s) ajudante(s) — {fmt_num(quote['helper_count'], 0)} × {fmt_num(quote['assistant_days'], 0)} dia(s)",
+                        fmt_brl(quote["assistant_cost"], compact_threshold=float("inf")),
+                    ),
+                    ("Salário do(s) ajudante(s)", fmt_brl(quote["helper_salary_cost"], compact_threshold=float("inf"))),
+                ]
+            )
+        else:
+            export_breakdown.extend(
+                [
+                    ("Salário do motorista", fmt_brl(quote["driver_salary_cost"], compact_threshold=float("inf"))),
+                    ("Salário do(s) ajudante(s)", fmt_brl(quote["helper_salary_cost"], compact_threshold=float("inf"))),
+                    (
+                        f"Diária do motorista — {fmt_num(quote['own_days'], 0)} dia(s)",
+                        fmt_brl(quote["driver_daily_cost"], compact_threshold=float("inf")),
+                    ),
+                ]
+            )
+        export_breakdown.extend(
+            [
+                (f"Hotel da dupla — {fmt_num(quote['hotel_days'])} diária(s)", fmt_brl(quote["hotel_cost"], compact_threshold=float("inf"))),
+                ("Tempo de viagem a 80 km/h", f"{fmt_num(quote['travel_hours'], 2)} h"),
+                (
+                    f"Tempo de descarga a {fmt_num(quote['unload_kg_per_hour'], 2)} kg/h",
+                    f"{fmt_num(quote['unload_hours'], 2)} h",
+                ),
+            ]
+        )
+        export_image = _compose_freight_result_image(
+            suggested_freight=fmt_brl(quote["suggested_freight"], compact_threshold=float("inf")),
+            estimated_cost=fmt_brl(quote["estimated_cost"], compact_threshold=float("inf")),
+            suggested_note=(
+                f"Base: {scenario_label} · {result_plate} · hotéis "
+                f"{'incluídos' if include_hotels else 'excluídos'} · margem de {fmt_num(quote_inputs['margin_percent'], 1)}% incluída."
+            ),
+            cost_note=(
+                f"{vehicle_cost_note} por {fmt_num(quote['total_operation_hours'], 2)} h, sem margem."
+            ),
+            breakdown=export_breakdown,
+        )
+        st.download_button(
+            "Exportar resultado em PNG",
+            data=image_to_png_bytes(export_image),
+            file_name=f"jr_frete_{datetime.now(BR_TZ):%Y%m%d_%H%M}.png",
+            mime="image/png",
+            key="frete_result_export_png_v2",
+            on_click="ignore",
+            width="stretch",
         )
 
         years = historical.get("anos") or []

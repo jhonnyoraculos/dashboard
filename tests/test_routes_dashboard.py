@@ -948,6 +948,28 @@ class RoutesDashboardTests(unittest.TestCase):
             self.assertEqual(dashboard._freight_persistent_default("campo", 300), 300)
             self.assertEqual(state["campo"], 175)
 
+    def test_freight_result_export_has_png_layout(self):
+        image = dashboard._compose_freight_result_image(
+            suggested_freight="R$ 3.226,44",
+            estimated_cost="R$ 2.933,12",
+            suggested_note="Base: média da frota · hotéis incluídos · margem de 10,0% incluída.",
+            cost_note="Caminhão + salários + hotel pela média geral, sem margem.",
+            breakdown=[
+                ("Custo do caminhão na distância", "R$ 2.320,69"),
+                ("Diária do(s) ajudante(s)", "R$ 200,00"),
+                ("Salário do motorista", "R$ 0,00"),
+                ("Salário do(s) ajudante(s)", "R$ 0,00"),
+                ("Diária do motorista", "R$ 200,00"),
+                ("Hotel da dupla", "R$ 212,43"),
+                ("Tempo de viagem", "4,47 h"),
+                ("Tempo de descarga", "11,06 h"),
+            ],
+        )
+        png = dashboard.image_to_png_bytes(image)
+
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertGreater(image.width, image.height)
+
     def test_route_freight_profile_calculates_unload_productivity_from_completed_routes(self):
         data = {
             "tempos_rotas": [
